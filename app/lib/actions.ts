@@ -16,14 +16,6 @@ import { Stazione, Treno } from "./definitions";
 
 const sql = neon(process.env.DATABASE_URL || "");
 
-const CreateConvoglio = z.object({
-  materiale: z
-    .array(
-      z.string("Selezionare almeno uno dei materiali rotabili disponibili"),
-    )
-    .nonempty(),
-});
-
 export type State = {
   errors?: {
     materiale?: string[];
@@ -32,6 +24,13 @@ export type State = {
 };
 
 // CONVOGLIO CRUD
+const CreateConvoglio = z.object({
+  materiale: z
+    .array(
+      z.string("Selezionare almeno uno dei materiali rotabili disponibili"),
+    )
+    .nonempty(),
+});
 // CREATE CONVOGLIO
 export async function createConvoglio(prevState: State, formData: FormData) {
   const validatedFields = CreateConvoglio.safeParse({
@@ -68,7 +67,7 @@ export async function createConvoglio(prevState: State, formData: FormData) {
   revalidatePath("/esercizio"); // clear cached path
   redirect("/esercizio"); // redirect
 }
-
+// update z validation
 const UpdateConvoglio = z.object({
   materiale: z
     .array(
@@ -115,7 +114,7 @@ export async function updateConvoglio(
   revalidatePath("/esercizio");
   redirect("/esercizio");
 }
-
+// DELETE CONVOGLIO
 export async function deleteConvoglio(id: string) {
   try {
     const transactionQueries = [];
@@ -131,6 +130,7 @@ export async function deleteConvoglio(id: string) {
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// CORSA CRUD
 const corsaSchema = z.object({
   data: z.iso.date("Inserire la data!"),
   codiceTreno: z.coerce
@@ -173,7 +173,6 @@ export type StateCorsa = {
   inizioRitorno?: string;
   dataRitorno?: string;
 };
-
 //---------CREATE CORSA---------//
 
 const noReturnCorsaSchema = corsaSchema.omit({ ritorno: true });
@@ -362,7 +361,7 @@ export async function createCorsa(
           );
         }
       }
-        console.log(
+      console.log(
         "-------Fine ciclo per controllo delle subtratte in andata--------",
       );
       // CICLO SUBTRATTE RITORNO
@@ -377,7 +376,7 @@ export async function createCorsa(
       // CASO A: il convoglio ha già una partenza dalla stazione opposta => verrà riportato
       // indietro da quel treno. Basta che il nuovo treno ci arrivi prima.
 
-      // Premettendo che i treni in questione usano tutti lo stesso convoglio: 
+      // Premettendo che i treni in questione usano tutti lo stesso convoglio:
       // Il caso in questione avviene solo se c'è un errore di inserimento, cioè una partenza dalla stazione opposta di un treno che non è mai arrivato
       // poiché altrimenti ci dovrebbe essere un treno che parta dopo l'orario stabilito ma prima dell'orario di ritorno
       // del treno che parte dalla stazione opposta percui la prima prossima stazione è per forza un treno che parte dalla stessa stazione di quello da creare
@@ -412,38 +411,38 @@ export async function createCorsa(
 
           if (subtrattaOccupata.length > 0) {
             orarioPartenza = subtrattaOccupata[0].fine_occupazione;
-          console.log(
-            `Subtratta occupante: ${subtrattaOccupata[0].inizio_occupazione} - ${subtrattaOccupata[0].fine_occupazione}, nuovo tempo di partenza: ${orarioPartenza}`,
-          );
-          console.log(
-            "Data treno: " +
-              subtrattaOccupata[0].data_treno.getFullYear() +
-              "-" +
-              String(subtrattaOccupata[0].data_treno.getMonth() + 1).padStart(
-                2,
-                "0",
-              ) +
-              "-" +
-              String(subtrattaOccupata[0].data_treno.getDate()).padStart(
-                2,
-                "0",
-              ),
-          );
-          console.log("Codice treno: " + subtrattaOccupata[0].codice_treno);
+            console.log(
+              `Subtratta occupante: ${subtrattaOccupata[0].inizio_occupazione} - ${subtrattaOccupata[0].fine_occupazione}, nuovo tempo di partenza: ${orarioPartenza}`,
+            );
+            console.log(
+              "Data treno: " +
+                subtrattaOccupata[0].data_treno.getFullYear() +
+                "-" +
+                String(subtrattaOccupata[0].data_treno.getMonth() + 1).padStart(
+                  2,
+                  "0",
+                ) +
+                "-" +
+                String(subtrattaOccupata[0].data_treno.getDate()).padStart(
+                  2,
+                  "0",
+                ),
+            );
+            console.log("Codice treno: " + subtrattaOccupata[0].codice_treno);
             i++;
           } else {
-          console.log(
-            `Subtratta non occupata, tempo di partenza: ${orarioPartenza}, tempo di arrivo: ${sommaMinutiTimestamp(orarioPartenza, minutiPerSubtratta[i])}`,
-          );
+            console.log(
+              `Subtratta non occupata, tempo di partenza: ${orarioPartenza}, tempo di arrivo: ${sommaMinutiTimestamp(orarioPartenza, minutiPerSubtratta[i])}`,
+            );
             orarioPartenza = sommaMinutiTimestamp(
               orarioPartenza,
               minutiPerSubtratta[i],
             );
           }
         }
-      console.log(
-        "-------Fine ciclo per controllo delle subtratte di ritorno--------",
-      );
+        console.log(
+          "-------Fine ciclo per controllo delle subtratte di ritorno--------",
+        );
 
         const differenza = differenzaInMinuti(
           orarioPartenza,
@@ -451,14 +450,14 @@ export async function createCorsa(
         );
 
         console.log(
-        `L'arrivo stimato del treno che si vuole creare nella stazione originale è alle: ${orarioPartenza}`,
-      );
-      console.log(
-        `Mentre la partenza del primo treno che utilizza lo stesso convoglio nella stessa stazione è alle: ${prossima.partenza}`,
-      );
-      console.log(
-        `La differenza in minuti tra l'arrivo stimato del treno che si vuole creare e il primo treno che utilizza lo stesso convoglio nella stessa stazione è di ${differenza} minuti`,
-      );
+          `L'arrivo stimato del treno che si vuole creare nella stazione originale è alle: ${orarioPartenza}`,
+        );
+        console.log(
+          `Mentre la partenza del primo treno che utilizza lo stesso convoglio nella stessa stazione è alle: ${prossima.partenza}`,
+        );
+        console.log(
+          `La differenza in minuti tra l'arrivo stimato del treno che si vuole creare e il primo treno che utilizza lo stesso convoglio nella stessa stazione è di ${differenza} minuti`,
+        );
 
         if (differenza < 0) {
           return {
@@ -1043,6 +1042,7 @@ export async function createCorsaWithRitorno(
   redirect("/esercizio"); // redirect
 }
 
+// ---------DELETE CORSA--------- //
 // da revisionare
 const deleteSchema = corsaSchema.omit({});
 export async function deleteCorsa(
