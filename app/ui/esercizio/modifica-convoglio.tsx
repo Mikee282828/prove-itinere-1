@@ -1,7 +1,7 @@
 "use client";
 import { MaterialeRotabile } from "@/app/lib/definitions";
 import { Card, CardContent, CardDescription } from "../card";
-import { useActionState, useState } from "react";
+import { useActionState, useState, useEffect } from "react";
 import { updateConvoglio, State } from "@/app/lib/actions";
 import { Button } from "../button";
 import Link from "next/link";
@@ -17,6 +17,12 @@ export default function Form({ id, materialeRotabile }: {
   // useState
   const [selezionati, setSelezionati] = useState<string[]>([]);
   const [cliccato, setCliccato] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (state.message) {
+      setSelezionati([]);
+    }
+  }, [state]);
 
   const handleCheckboxChange = (id: string, isChecked: boolean) => {
     if (isChecked) {
@@ -36,7 +42,7 @@ export default function Form({ id, materialeRotabile }: {
 
   return (
     <form action={formAction}>
-        <div className="flex justify-between mb-4">
+      <div className="flex justify-between mb-4">
         <div className="font-bold">Seleziona i materiali rotabili da utilizzare per il convoglio selezionato</div>
         <Button><Link href="/esercizio">Torna indietro</Link></Button>
       </div>
@@ -58,6 +64,7 @@ export default function Form({ id, materialeRotabile }: {
                   onChange={(e) => {
                     handleCheckboxChange(materiale.id, e.target.checked);
                   }}
+                  checked={selezionati.includes(materiale.id)}
                 />
               </CardContent>
               <CardContent className="p-4">
@@ -96,7 +103,7 @@ export default function Form({ id, materialeRotabile }: {
         Devi selezionare almeno 1 materiale!
       </div>
       <div>Sono selezionati {selezionati.length} elementi</div>
-      <div>{state.message}</div>
+      <div className="text-red-500">{state.message}</div>
     </form>
 
   )

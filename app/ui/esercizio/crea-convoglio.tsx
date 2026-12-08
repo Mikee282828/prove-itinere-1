@@ -57,6 +57,7 @@ export default function Form({ materialeRotabile }: {
                   onChange={(e) => {
                     handleCheckboxChange(materiale.id, e.target.checked);
                   }}
+                  checked={selezionati.includes(materiale.id)}
                 />
               </CardContent>
               <CardContent className="p-4">
@@ -86,10 +87,9 @@ export default function Form({ materialeRotabile }: {
               e.preventDefault();
               handleCliccato();
             }
-            else {
-              setSelezionati([]);
+            else{
+              setSelezionati([])
             }
-
           }}
         >
           Crea convoglio!

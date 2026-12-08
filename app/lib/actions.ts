@@ -109,6 +109,23 @@ export async function updateConvoglio(
   const { materiale } = validatedFields.data;
   console.log(materiale, id);
   try {
+
+    const convogliUsati = await sql`SELECT id_mat FROM composizione
+                                    WHERE id_mat NOT IN (
+                                    SELECT id_mat FROM composizione 
+                                    WHERE convoglio = ${id}
+                                    )`;
+    const convogliUsatiFormattato: string[] = convogliUsati.map(
+      (convoglio) => convoglio.id_mat,
+    );
+
+    // se ci sono materiali rotabili già usati allora ritorno anticipato
+    if (confrontaArray(materiale, convogliUsatiFormattato)) {
+      return {
+        message: "Errore. Selezionare solo materiali non utilizzati",
+      };
+    }
+
     const transactionQueries = [];
     transactionQueries.push(
       sql`DELETE FROM composizione WHERE convoglio=${id}`,
