@@ -35,36 +35,6 @@ export const convogli: Convoglio[] = [
 ];
 //2 modificare campo convoglio
 export const treni: Treno[] = [
-  {
-    codice: 1,
-    convoglio: 1,
-    data: new Date(),
-  },
-  {
-    codice: 1,
-    convoglio: 1,
-    data: new Date("2025-12-1"),
-  },
-  {
-    codice: 2,
-    convoglio: 2,
-    data: new Date(),
-  },
-  {
-    codice: 3,
-    convoglio: 3,
-    data: new Date(),
-  },
-  {
-    codice: 4,
-    convoglio: 4,
-    data: new Date(),
-  },
-  {
-    codice: 5,
-    convoglio: 5,
-    data: new Date(),
-  },
   ...generaTreno(new Date("2070-01-01"),new Date("2070-01-02"))
 ];
 //3
@@ -299,90 +269,12 @@ export const composizioni: Composizione[] = [
   },
 ];
 //8
-export const traccePassate: TracciaPassata[] = [
-  {
-    stazione: "Torre Spaventa",
-    orario_arrivo: null,
-    orario_partenza: "2025-12-01T10:43:00",
-    data: new Date("2025-12-01"),
-    treno: 1,
-  },
-  {
-    stazione: "Prato Terra",
-    orario_arrivo: "2025-12-01T10:55:00",
-    orario_partenza: "2025-12-01T10:57:00",
-    data: new Date("2025-12-01"),
-    treno: 1,
-  },
-  {
-    stazione: "Rocca Pietrosa",
-    orario_arrivo: "2025-12-01T11:12:00",
-    orario_partenza: "2025-12-01T11:15:00",
-    data: new Date("2025-12-01"),
-    treno: 1,
-  },
-  {
-    stazione: "Villa Pietrosa",
-    orario_arrivo: "2025-12-01T11:25:00",
-    orario_partenza: "2025-12-01T11:27:00",
-    data: new Date("2025-12-01"),
-    treno: 1,
-  },
-  {
-    stazione: "Villa Santa Maria",
-    orario_arrivo: "2025-12-01T11:40:00",
-    orario_partenza: "2025-12-01T11:42:00",
-    data: new Date("2025-12-01"),
-    treno: 1,
-  },
-  {
-    stazione: "Pietra Santa Maria",
-    orario_arrivo: "2025-12-01T11:55:00",
-    orario_partenza: "2025-12-01T11:58:00",
-    data: new Date("2025-12-01"),
-    treno: 1,
-  },
-  {
-    stazione: "Castro Marino",
-    orario_arrivo: "2025-12-01T12:10:00",
-    orario_partenza: "2025-12-01T12:12:00",
-    data: new Date("2025-12-01"),
-    treno: 1,
-  },
-  {
-    stazione: "Porto Spigola",
-    orario_arrivo: "2025-12-01T12:22:00",
-    orario_partenza: "2025-12-01T12:25:00",
-    data: new Date("2025-12-01"),
-    treno: 1,
-  },
-  {
-    stazione: "Porto San Felice",
-    orario_arrivo: "2025-12-01T12:38:00",
-    orario_partenza: "2025-12-01T12:40:00",
-    data: new Date("2025-12-01"),
-    treno: 1,
-  },
-  {
-    stazione: "Villa San Felice",
-    orario_arrivo: "2025-12-01T12:55:00",
-    orario_partenza: null,
-    data: new Date("2025-12-01"),
-    treno: 1,
-  },
-];
+export const traccePassate: TracciaPassata[] = [];
 //9
 type TracciaCorrenteDefault = Omit<TracciaCorrente, "convoglio">;
 export const tracceCorrenti: TracciaCorrenteDefault[] = generaTracce(new Date("2070-01-01"),new Date("2070-01-02"));
 //10
 export const prenotazioni: Prenotazione[] = [
-  {
-    posto: 1,
-    id_mat: "B1",
-    biglietto: 1,
-    data: new Date("2025-12-1"),
-    treno: 1,
-  },
 ];
 //11
 export const utenti: Utente[] = [

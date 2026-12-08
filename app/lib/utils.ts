@@ -399,3 +399,6 @@ export function formatOrario(val: string | Date | null | undefined): string {
   }
   return str.slice(0, 5);
 }
+
+export const confrontaArray = <T>(arr1: T[], arr2: T[]): boolean =>
+  arr1.some((item) => arr2.includes(item));

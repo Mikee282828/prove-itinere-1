@@ -86,6 +86,10 @@ export default function Form({ materialeRotabile }: {
               e.preventDefault();
               handleCliccato();
             }
+            else {
+              setSelezionati([]);
+            }
+
           }}
         >
           Crea convoglio!

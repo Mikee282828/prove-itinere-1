@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import z from "zod";
 import { fetchComposizioniDisponibili, fetchStazioni } from "./data";
 import {
+  confrontaArray,
   creaTimestamp,
   differenzaInMinuti,
   distanzaStazioni,
@@ -45,11 +46,23 @@ export async function createConvoglio(prevState: State, formData: FormData) {
   }
 
   const { materiale } = validatedFields.data;
-
+  console.log(materiale);
   try {
+    const convogliUsati = await sql`SELECT id_mat FROM composizione`;
+    const convogliUsatiFormattato: string[] = convogliUsati.map(
+      (convoglio) => convoglio.id_mat,
+    );
+
+    // se ci sono materiali rotabili già usati allora ritorno anticipato
+    if (confrontaArray(materiale, convogliUsatiFormattato)) {
+      return {
+        message: "Errore. Selezionare solo materiali non utilizzati",
+      };
+    }
+
+    for (let i = 0; i < materiale.length; i++) {}
     const convoglioInserito =
       await sql`INSERT INTO convoglio DEFAULT VALUES RETURNING id`;
-    console.log(convoglioInserito);
     // promise all per aspettare che finiscano tutte le query prima di revalidate
     await Promise.all(
       materiale.map(async (mat) => {
@@ -609,7 +622,7 @@ export async function createCorsa(
   redirect("/esercizio"); // redirect
 }
 
-// -------------CON RITORNO-------------
+// -------------CREATE CON RITORNO-------------
 
 const corsaWithRitornoSchema = z.object({
   data: z.iso.date("Inserire la data!"),
@@ -1043,7 +1056,7 @@ export async function createCorsaWithRitorno(
 }
 
 // ---------DELETE CORSA--------- //
-// da revisionare
+// Da fare il check se un treno successivo utilizza il convoglio treno da cancellare
 const deleteSchema = corsaSchema.omit({});
 export async function deleteCorsa(
   treno: Treno,
@@ -1079,7 +1092,7 @@ export async function deleteCorsa(
   );
 
   try {
-    await sql.transaction(transactionQueries);
+    // await sql.transaction(transactionQueries);
   } catch (error) {
     return {
       message: "Errore. Impossibile eliminare la corsa",
@@ -1087,4 +1100,437 @@ export async function deleteCorsa(
   }
 
   redirect("/esercizio");
+}
+
+export async function editCorsa(
+  treno: Treno,
+  prevState: StateCorsa,
+  formData: FormData,
+): Promise<StateCorsa> {
+  // prende campo name e non id! (gli input html)
+  const validatedFields = noReturnCorsaSchema.safeParse({
+    data: formData.get("data"),
+    codiceTreno: formData.get("codiceTreno"),
+    orario: formData.get("orario"),
+    stazione: formData.get("stazione"),
+    convoglio: formData.get("convoglio"),
+  });
+
+  console.log(
+    "data " + formData.get("data"),
+    "codice " + formData.get("codiceTreno"),
+    "orario " + formData.get("orario"),
+    "stazione " + formData.get("stazione"),
+    "convoglio " + formData.get("convoglio"),
+  );
+
+  // Dati da restituire indietro nel caso di errori
+  const rawData = {
+    data: formData.get("data") as string,
+    codiceTreno: formData.get("codiceTreno") as string,
+    convoglio: formData.get("convoglio") as string,
+    stazione: formData.get("stazione") as string,
+    orario: formData.get("orario") as string,
+  };
+
+  if (!validatedFields.success) {
+    return {
+      errors: validatedFields.error.flatten().fieldErrors,
+      message: "Campi mancanti. Creazione corsa fallita.",
+      enteredFormData: rawData,
+    };
+  }
+
+  const dati = validatedFields.data;
+
+  //#daFare
+  // * 1se il convoglio è effetivamente disponibile
+  // * 2se il convoglio deve essere riportato indietro entro un tempo limite => avvisa e obbliga il ritorno
+  // *(gestire il caso di cambio giorno) 3se il convoglio è disponibile e senza vincoli allora crealo
+
+  // Controlla se ci sono treni con lo stesso codice e data di quello che si vuole creare
+  try {
+    const trenoPresente =
+      await sql`SELECT * FROM treno WHERE treno.data = ${dati.data} AND treno.codice = ${dati.codiceTreno} `;
+    if (trenoPresente.length !== 0)
+      return {
+        message:
+          "Errore. Impossibile creare un treno con lo stesso codice di un altro treno nello stesso giorno",
+        enteredFormData: rawData,
+      };
+  } catch (error) {
+    console.error(error);
+    return {
+      message: "Errore di controllo",
+      errors: {},
+      enteredFormData: rawData,
+    };
+  }
+
+  //1CONTROLLO se il convoglio è effettivamente disponibile
+  try {
+    const convogliDisponibili = await fetchComposizioniDisponibili(
+      dati.data,
+      dati.orario,
+      dati.stazione,
+    );
+    if (
+      convogliDisponibili.some(
+        (convoglio) => convoglio.convoglio === String(dati.convoglio),
+      )
+    ) {
+    } else {
+      throw Error;
+    }
+  } catch (error) {
+    console.error(error);
+    return {
+      message: "Il convoglio non è disponibile nel lasso di tempo selezionato",
+      errors: {},
+      enteredFormData: rawData,
+    };
+  }
+
+  // 2CONTROLLO se il convoglio ha bisogno di un ritorno obbligatorio o se non è possibile utilizzarlo
+  try {
+    const inizioTs = creaTimestamp(new Date(dati.data), dati.orario) as string;
+
+    // Prima partenza terminale (arrivo NULL) del convoglio dopo l'inizio del nuovo treno,
+    // da QUALSIASI delle due stazioni terminali
+    const prossimaPartenza = await sql`
+      WITH tracce_unite AS (
+        SELECT orario_arrivo, orario_partenza, stazione, data, treno
+        FROM traccia_passata
+        UNION ALL
+        SELECT orario_arrivo, orario_partenza, stazione, data, treno
+        FROM traccia_corrente
+      )
+      SELECT
+        treno.convoglio,
+        tr.stazione,
+        tr.data,
+        tr.orario_partenza AS partenza
+      FROM treno
+      JOIN tracce_unite AS tr
+        ON tr.data = treno.data
+       AND tr.treno = treno.codice
+      WHERE tr.orario_partenza >= ${inizioTs}
+        AND treno.convoglio = ${dati.convoglio}
+        AND tr.stazione IN ('Torre Spaventa','Villa San Felice') 
+        AND tr.orario_arrivo IS NULL
+        AND tr.orario_partenza IS NOT NULL
+      ORDER BY tr.orario_partenza ASC
+      LIMIT 1;
+    `;
+
+    if (prossimaPartenza.length > 0) {
+      const prossima = prossimaPartenza[0];
+      const stazioni = await fetchStazioni();
+      const minutiPerSubtratta = await distanzaStazioni(50, stazioni);
+
+      let subtrattaOccupata;
+      let orarioPartenza: string = inizioTs;
+
+      if (dati.stazione === "Villa San Felice") {
+        stazioni.reverse();
+        minutiPerSubtratta.reverse();
+      }
+
+      // CICLO SUBTRATTE ANDATA
+      console.log(
+        "-------Inizio ciclo per controllo delle subtratte in andata--------",
+      );
+      for (let i = 0; i < minutiPerSubtratta.length; i++) {
+        // Controlla se la subtratta è occupata
+        console.log("index = " + i);
+        console.log(`Subtratta: ${stazioni[i].nome} - ${stazioni[i + 1].nome}`);
+
+        subtrattaOccupata = await sql`
+          SELECT * FROM subtratta
+          WHERE
+          ((stazione_a = ${stazioni[i].nome} AND stazione_b = ${stazioni[i + 1].nome})
+          OR (stazione_a = ${stazioni[i + 1].nome} AND stazione_b = ${stazioni[i].nome}))
+          AND data_treno >= ${dati.data}
+          AND (fine_occupazione>${orarioPartenza} AND inizio_occupazione<${sommaMinutiTimestamp(orarioPartenza, minutiPerSubtratta[i])})
+          ORDER BY data_treno,inizio_occupazione
+          LIMIT 1;
+        `;
+
+        if (subtrattaOccupata.length > 0) {
+          orarioPartenza = subtrattaOccupata[0].fine_occupazione;
+          console.log(
+            `Subtratta occupante: ${subtrattaOccupata[0].inizio_occupazione} - ${subtrattaOccupata[0].fine_occupazione}, nuovo tempo di partenza: ${orarioPartenza}`,
+          );
+          console.log(
+            "Data treno: " +
+              subtrattaOccupata[0].data_treno.getFullYear() +
+              "-" +
+              String(subtrattaOccupata[0].data_treno.getMonth() + 1).padStart(
+                2,
+                "0",
+              ) +
+              "-" +
+              String(subtrattaOccupata[0].data_treno.getDate()).padStart(
+                2,
+                "0",
+              ),
+          );
+          console.log("Codice treno: " + subtrattaOccupata[0].codice_treno);
+          i--;
+        } else {
+          console.log(
+            `Subtratta non occupata, tempo di partenza: ${orarioPartenza}, tempo di arrivo: ${sommaMinutiTimestamp(orarioPartenza, minutiPerSubtratta[i])}`,
+          );
+          orarioPartenza = sommaMinutiTimestamp(
+            orarioPartenza,
+            minutiPerSubtratta[i],
+          );
+        }
+      }
+      console.log(
+        "-------Fine ciclo per controllo delle subtratte in andata--------",
+      );
+      // CICLO SUBTRATTE RITORNO
+      console.log(
+        "-------Inizio ciclo per controllo delle subtratte di ritorno--------",
+      );
+
+      // Il treno è arrivato alla stazione opposta alla stazione iniziale
+      // Salva l'orario di arrivo alla stazione opposta
+      const arrivoAndata = orarioPartenza;
+
+      // CASO A: il convoglio ha già una partenza dalla stazione opposta => verrà riportato
+      // indietro da quel treno. Basta che il nuovo treno ci arrivi prima.
+
+      // Premettendo che i treni in questione usano tutti lo stesso convoglio:
+      // Il caso in questione avviene solo se c'è un errore di inserimento, cioè una partenza dalla stazione opposta di un treno che non è mai arrivato
+      // poiché altrimenti ci dovrebbe essere un treno che parta dopo l'orario stabilito ma prima dell'orario di ritorno
+      // del treno che parte dalla stazione opposta percui la prima prossima stazione è per forza un treno che parte dalla stessa stazione di quello da creare
+
+      if (prossima.stazione !== dati.stazione) {
+        const margine = differenzaInMinuti(arrivoAndata, prossima.partenza);
+        if (margine < 0) {
+          return {
+            message: `Il convoglio selezionato non arriverà in tempo per il treno che parte ${formattaTimeStamp(prossima.partenza)}`,
+            errors: {},
+            enteredFormData: rawData,
+          };
+        }
+        // altrimenti nessun ritorno obbligatorio: si prosegue con la creazione
+      }
+      // CASO B: la prossima partenza è dalla stessa stazione di partenza => serve un ritorno
+      else {
+        const inizioRitorno = arrivoAndata;
+
+        // CICLO SUBTRATTE RITORNO
+        for (let i = minutiPerSubtratta.length - 1; i >= 0; i--) {
+          subtrattaOccupata = await sql`
+            SELECT * FROM subtratta
+            WHERE
+            ((stazione_a = ${stazioni[i + 1].nome} AND stazione_b = ${stazioni[i].nome})
+            OR (stazione_a = ${stazioni[i].nome} AND stazione_b = ${stazioni[i + 1].nome}))
+            AND data_treno >= ${dati.data}
+            AND (fine_occupazione>${orarioPartenza} AND inizio_occupazione<${sommaMinutiTimestamp(orarioPartenza, minutiPerSubtratta[i])})
+            ORDER BY data_treno,inizio_occupazione
+            LIMIT 1;
+          `;
+
+          if (subtrattaOccupata.length > 0) {
+            orarioPartenza = subtrattaOccupata[0].fine_occupazione;
+            console.log(
+              `Subtratta occupante: ${subtrattaOccupata[0].inizio_occupazione} - ${subtrattaOccupata[0].fine_occupazione}, nuovo tempo di partenza: ${orarioPartenza}`,
+            );
+            console.log(
+              "Data treno: " +
+                subtrattaOccupata[0].data_treno.getFullYear() +
+                "-" +
+                String(subtrattaOccupata[0].data_treno.getMonth() + 1).padStart(
+                  2,
+                  "0",
+                ) +
+                "-" +
+                String(subtrattaOccupata[0].data_treno.getDate()).padStart(
+                  2,
+                  "0",
+                ),
+            );
+            console.log("Codice treno: " + subtrattaOccupata[0].codice_treno);
+            i++;
+          } else {
+            console.log(
+              `Subtratta non occupata, tempo di partenza: ${orarioPartenza}, tempo di arrivo: ${sommaMinutiTimestamp(orarioPartenza, minutiPerSubtratta[i])}`,
+            );
+            orarioPartenza = sommaMinutiTimestamp(
+              orarioPartenza,
+              minutiPerSubtratta[i],
+            );
+          }
+        }
+        console.log(
+          "-------Fine ciclo per controllo delle subtratte di ritorno--------",
+        );
+
+        const differenza = differenzaInMinuti(
+          orarioPartenza,
+          prossima.partenza,
+        );
+
+        console.log(
+          `L'arrivo stimato del treno che si vuole creare nella stazione originale è alle: ${orarioPartenza}`,
+        );
+        console.log(
+          `Mentre la partenza del primo treno che utilizza lo stesso convoglio nella stessa stazione è alle: ${prossima.partenza}`,
+        );
+        console.log(
+          `La differenza in minuti tra l'arrivo stimato del treno che si vuole creare e il primo treno che utilizza lo stesso convoglio nella stessa stazione è di ${differenza} minuti`,
+        );
+
+        if (differenza < 0) {
+          return {
+            message: `Il convoglio selezionato non potrà tornare in tempo per il treno che parte ${formattaTimeStamp(prossima.partenza)}`,
+            errors: {},
+            enteredFormData: rawData,
+          };
+        }
+        return {
+          message: `Il treno selezionato ha bisogno della programmazione di un ritorno obbligatorio prima di ${formattaTimeStamp(prossima.partenza)}`,
+          errors: {},
+          enteredFormData: rawData,
+          ritornoObbligatorio: true,
+          inizioRitorno: inizioRitorno,
+        };
+      }
+    }
+  } catch (error) {
+    console.error(error);
+    return {
+      message: "Errore. Si è verificato un errore nella verifica.",
+      errors: {},
+      enteredFormData: rawData,
+    };
+  }
+
+  // 3CREAZIONE CORSA
+  try {
+    // init array di query
+    const transactionQueries = [];
+    //treno
+    transactionQueries.push(sql`INSERT INTO treno (codice, convoglio, data, stato) 
+                                VALUES (${dati.codiceTreno}, ${dati.convoglio}, ${dati.data}, 'finalizzato') 
+                                ON CONFLICT (codice,data) DO NOTHING;`);
+
+    const stazioni = await fetchStazioni();
+    const minutiPerSubtratta = await distanzaStazioni(50, stazioni);
+    let subtrattaOccupata;
+    let orarioArrivoCorrente: string | null = null;
+    let orarioPartenzaCorrente: string = creaTimestamp(
+      new Date(dati.data),
+      dati.orario,
+    ) as string;
+
+    // se Torre Spaventa => parti normalmente altrimenti inverti l'ordine delle stazioni
+
+    if (dati.stazione === "Villa San Felice") {
+      stazioni.reverse();
+      minutiPerSubtratta.reverse();
+    }
+
+    // CICLO SUBTRATTE ANDATA
+    console.log(
+      "-------Inizio ciclo per controllo delle subtratte in andata--------",
+    );
+
+    for (let i = 0; i < minutiPerSubtratta.length; i++) {
+      // Controlla se la subtratta è occupata
+      console.log("---------------------------------------------------------");
+      console.log("index = " + i);
+      console.log(`Subtratta: ${stazioni[i].nome} - ${stazioni[i + 1].nome}`);
+
+      const fineStimata = sommaMinutiTimestamp(
+        orarioPartenzaCorrente,
+        minutiPerSubtratta[i],
+      );
+
+      subtrattaOccupata = await sql`
+          SELECT * FROM subtratta 
+          WHERE 
+          -- Stazioni
+          ((stazione_a = ${stazioni[i].nome} AND stazione_b = ${stazioni[i + 1].nome}) 
+          OR (stazione_a = ${stazioni[i + 1].nome} AND stazione_b = ${stazioni[i].nome}))
+          -- Data
+          AND data_treno >= ${dati.data}
+          -- Orari che si intersecano
+          AND (fine_occupazione>${orarioPartenzaCorrente} AND inizio_occupazione<${fineStimata})
+          ORDER BY data_treno,inizio_occupazione
+          LIMIT 1;
+        `;
+
+      // Se la subtratta è occupata allora riassegna la partenza e riitera sulla stessa subtratta
+      if (subtrattaOccupata.length > 0) {
+        orarioPartenzaCorrente = subtrattaOccupata[0].fine_occupazione;
+        console.log(
+          `Subtratta occupante: ${subtrattaOccupata[0].inizio_occupazione} - ${subtrattaOccupata[0].fine_occupazione}, nuovo tempo di partenza: ${orarioPartenzaCorrente}`,
+        );
+        console.log(
+          "Data treno: " +
+            subtrattaOccupata[0].data_treno.getFullYear() +
+            "-" +
+            String(subtrattaOccupata[0].data_treno.getMonth() + 1).padStart(
+              2,
+              "0",
+            ) +
+            "-" +
+            String(subtrattaOccupata[0].data_treno.getDate()).padStart(2, "0"),
+        );
+        console.log("Codice treno: " + subtrattaOccupata[0].codice_treno);
+        i--;
+      } else {
+        console.log(
+          `Subtratta non occupata, tempo di partenza: ${orarioPartenzaCorrente}, tempo di arrivo: ${fineStimata}`,
+        );
+
+        // query di inserimento andata
+        //traccia
+        transactionQueries.push(sql`INSERT INTO traccia_corrente (orario_arrivo,orario_partenza,stazione, treno, data)
+                                        VALUES (
+                                        ${orarioArrivoCorrente},
+                                        ${orarioPartenzaCorrente},
+                                        ${stazioni[i].nome},
+                                        ${dati.codiceTreno},
+                                        ${dati.data}) ON CONFLICT (treno,data,stazione) DO NOTHING;`);
+        // subtratta
+        transactionQueries.push(sql`INSERT INTO subtratta (stazione_a, stazione_b, inizio_occupazione, fine_occupazione, codice_treno, data_treno)
+                                    VALUES (${stazioni[i].nome},${stazioni[i + 1].nome},${orarioPartenzaCorrente},${fineStimata},${dati.codiceTreno},${dati.data});
+                `);
+
+        orarioArrivoCorrente = fineStimata;
+        orarioPartenzaCorrente = fineStimata;
+
+        if (i === minutiPerSubtratta.length - 1) {
+          transactionQueries.push(sql`INSERT INTO traccia_corrente (orario_arrivo,orario_partenza,stazione, treno, data)
+                                        VALUES (
+                                        ${fineStimata},
+                                        ${null},
+                                        ${stazioni[i + 1].nome},
+                                        ${dati.codiceTreno},
+                                        ${dati.data}) ON CONFLICT (treno,data,stazione) DO NOTHING;`);
+        }
+      }
+    }
+    console.log(
+      "-------Fine ciclo per controllo delle subtratte in andata--------",
+    );
+
+    await sql.transaction(transactionQueries);
+  } catch (error) {
+    console.error(error);
+    return {
+      message: "Errore nella creazione",
+      errors: {},
+      enteredFormData: rawData,
+    };
+  }
+
+  revalidatePath("/esercizio"); // clear cached path
+  redirect("/esercizio"); // redirect
 }
