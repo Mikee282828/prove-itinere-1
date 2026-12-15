@@ -156,7 +156,7 @@ export async function deleteConvoglio(id: string) {
   } catch (error) {
     console.error(error);
   }
-  revalidatePath("/dashboard/invoices");
+  revalidatePath("/esercizio");
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
