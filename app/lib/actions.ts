@@ -278,6 +278,7 @@ export type StateCorsa = {
   ritornoObbligatorio?: boolean;
   inizioRitorno?: string;
   dataRitorno?: string;
+  forzaEliminazioneRichiesta?: boolean;
 };
 //---------CREATE CORSA---------//
 
@@ -1157,8 +1158,10 @@ const deleteSchema = corsaSchema.omit({
 export async function deleteCorsa(
   treno: Treno,
   prevState: StateCorsa,
+  formData?: FormData,
 ): Promise<StateCorsa> {
   const dataString = estraiData(treno.data);
+  const forceDelete = formData?.get("force") === "true";
 
   const validatedFields = deleteSchema.safeParse({
     data: dataString,
@@ -1176,44 +1179,47 @@ export async function deleteCorsa(
   const dati = validatedFields.data;
 
   // Controllo: se successivamente ci sono altri treni che usano lo stesso convoglio
-  // (in partenza da Torre Spaventa o Villa San Felice), blocca l'eliminazione.
+  // (in partenza da Torre Spaventa o Villa San Felice), blocca l'eliminazione a meno che non sia forzata.
   try {
-    const primaPartenza = await sql`
-      SELECT tr.orario_partenza, tr.stazione
-      FROM traccia_corrente AS tr
-      INNER JOIN treno AS t
-        ON tr.data = t.data AND tr.treno = t.codice
-      WHERE tr.stazione IN ('Torre Spaventa', 'Villa San Felice')
-        AND tr.orario_arrivo IS NULL
-        AND tr.orario_partenza IS NOT NULL
-        AND t.data = ${dati.data}
-        AND t.codice = ${dati.codiceTreno}
-        AND t.convoglio = ${dati.convoglio}
-      LIMIT 1
-    `;
-
-    if (primaPartenza.length > 0) {
-      const prima = primaPartenza[0];
-      const ritornoPartenza = await sql`
-        SELECT tr.orario_partenza, tr.stazione, t.codice
+    if (!forceDelete) {
+      const primaPartenza = await sql`
+        SELECT tr.orario_partenza, tr.stazione
         FROM traccia_corrente AS tr
         INNER JOIN treno AS t
           ON tr.data = t.data AND tr.treno = t.codice
-        WHERE tr.orario_partenza > ${prima.orario_partenza}
-          AND t.convoglio = ${dati.convoglio}
-          AND tr.stazione IN ('Torre Spaventa', 'Villa San Felice')
+        WHERE tr.stazione IN ('Torre Spaventa', 'Villa San Felice')
           AND tr.orario_arrivo IS NULL
           AND tr.orario_partenza IS NOT NULL
-        ORDER BY tr.orario_partenza ASC
+          AND t.data = ${dati.data}
+          AND t.codice = ${dati.codiceTreno}
+          AND t.convoglio = ${dati.convoglio}
         LIMIT 1
       `;
 
-      if (ritornoPartenza.length > 0) {
-        const successivo = ritornoPartenza[0];
-        return {
-          message: `Attenzione! Il treno ${successivo.codice} in partenza da ${successivo.stazione} il ${formattaTimeStamp(successivo.orario_partenza)} utilizza il convoglio ${dati.convoglio}. Elimina o modifica prima le corse successive.`,
-          errors: {},
-        };
+      if (primaPartenza.length > 0) {
+        const prima = primaPartenza[0];
+        const ritornoPartenza = await sql`
+          SELECT tr.orario_partenza, tr.stazione, t.codice
+          FROM traccia_corrente AS tr
+          INNER JOIN treno AS t
+            ON tr.data = t.data AND tr.treno = t.codice
+          WHERE tr.orario_partenza > ${prima.orario_partenza}
+            AND t.convoglio = ${dati.convoglio}
+            AND tr.stazione IN ('Torre Spaventa', 'Villa San Felice')
+            AND tr.orario_arrivo IS NULL
+            AND tr.orario_partenza IS NOT NULL
+          ORDER BY tr.orario_partenza ASC
+          LIMIT 1
+        `;
+
+        if (ritornoPartenza.length > 0) {
+          const successivo = ritornoPartenza[0];
+          return {
+            message: `Attenzione! Il treno ${successivo.codice} in partenza da ${successivo.stazione} il ${formattaTimeStamp(successivo.orario_partenza)} utilizza il convoglio ${dati.convoglio}. Elimina o modifica prima le corse successive.`,
+            errors: {},
+            forzaEliminazioneRichiesta: true,
+          };
+        }
       }
     }
 

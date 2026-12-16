@@ -29,8 +29,17 @@ export default function Form({
           </div>
         )}
         {deleteState.message && (
-          <div className="mt-6 p-4 rounded-md bg-red-5 breadcrumb bg-red-50 border border-red-200">
+          <div className="mt-6 p-4 rounded-md bg-red-50 border border-red-200 space-y-3">
             <p className="text-sm font-medium text-red-800">{deleteState.message}</p>
+            {deleteState.forzaEliminazioneRichiesta && (
+              <Button
+                type="submit"
+                form="delete-force-form"
+                className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-2 rounded-md cursor-pointer"
+              >
+                Prosegui comunque
+              </Button>
+            )}
           </div>
         )}
         <div className="space-y-12">
@@ -149,12 +158,24 @@ export default function Form({
           </div>
         )}
         {deleteState.message && (
-          <div className="mt-6 p-4 rounded-md bg-red-5 breadcrumb bg-red-50 border border-red-200">
+          <div className="mt-6 p-4 rounded-md bg-red-50 border border-red-200 space-y-3">
             <p className="text-sm font-medium text-red-800">{deleteState.message}</p>
+            {deleteState.forzaEliminazioneRichiesta && (
+              <Button
+                type="submit"
+                form="delete-force-form"
+                className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-2 rounded-md cursor-pointer"
+              >
+                Prosegui comunque
+              </Button>
+            )}
           </div>
         )}
       </form>
       <form id="delete-form" action={formActionDelete} className="hidden" />
+      <form id="delete-force-form" action={formActionDelete} className="hidden">
+        <input type="hidden" name="force" value="true" />
+      </form>
     </>
 
 
