@@ -3,7 +3,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "../card";
 import { ConvoglioRaggruppato } from "@/app/lib/data";
 import { Button } from "../button";
 import Link from "next/link";
-import { deleteConvoglio } from "@/app/lib/actions";
 import { cn } from "@/app/lib/utils";
 import { useState } from "react";
 
@@ -74,12 +73,11 @@ export default function SezioneComposizione({ active, composizioni }: { active: 
           <div className="flex justify-center items-center h-full">
             <div className="bg-white rounded-xl p-8">
               Vuoi eliminare il convoglio?
-              <Button className="bg-red-100 hover:bg-red-200 inline-block mx-1" onClick={(e) => {
-                handleDelete(deleteClick)
-                deleteConvoglio(deleteClick)
-              }}>
-                Prosegui
-              </Button>
+              <Link href={`/esercizio/convoglio/${deleteClick}/delete`}>
+                <Button className="bg-red-100 hover:bg-red-200 inline-block mx-1">
+                  Prosegui
+                </Button>
+              </Link>
               <Button className="bg-blue-100 hover:bg-blue-200 inline-block " onClick={(e) => {
                 handleDelete(deleteClick)
               }}>

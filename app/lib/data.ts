@@ -1,5 +1,6 @@
 import {
   CodiciTreno,
+  Convoglio,
   DaUnoAVenti,
   MaterialeRotabile,
   Stazione,
@@ -263,3 +264,32 @@ export async function fetchTreniDisponibili(
   }
 }
 
+export async function fetchConvoglioEliminabile(id: string): Promise<Treno[]> {
+  try {
+    const treni = await sql`
+      SELECT * FROM treno 
+      WHERE data>= NOW()
+      AND convoglio IN (
+        SELECT * FROM convoglio 
+        WHERE id=${id}
+      )
+      AND convoglio = ${id}
+      ORDER BY data`;
+    return treni as Treno[];
+  } catch (error) {
+    console.error("Database Error:", error);
+    throw new Error("Failed to fetch data.");
+  }
+}
+
+export async function fetchConvoglioEsistente(id: string) : Promise<Convoglio[]>{
+  try {
+    const convogli = await sql`
+      SELECT * FROM convoglio 
+      WHERE id=${id}`;
+    return convogli as Convoglio[];
+  } catch (error) {
+    console.error("Database Error:", error);
+    throw new Error("Failed to fetch data.");
+  }
+}

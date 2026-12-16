@@ -109,7 +109,6 @@ export async function updateConvoglio(
   const { materiale } = validatedFields.data;
   console.log(materiale, id);
   try {
-
     const convogliUsati = await sql`SELECT id_mat FROM composizione
                                     WHERE id_mat NOT IN (
                                     SELECT id_mat FROM composizione 
@@ -145,6 +144,21 @@ export async function updateConvoglio(
   redirect("/esercizio");
 }
 // DELETE CONVOGLIO
+export type DeleteConvoglioState = {
+  errors?: {
+    materiale?: string[];
+  };
+  message?: string | null;
+};
+
+const DeleteConvoglioWithRep = z.object({
+  materiale: z
+    .array(
+      z.string("Selezionare almeno uno dei materiali rotabili disponibili"),
+    )
+    .nonempty("Selezionare almeno 1 materiale rotabile"),
+});
+
 export async function deleteConvoglio(id: string) {
   try {
     const transactionQueries = [];
@@ -157,6 +171,66 @@ export async function deleteConvoglio(id: string) {
     console.error(error);
   }
   revalidatePath("/esercizio");
+  redirect("/esercizio");
+}
+
+export async function deleteConvoglioWithRep(
+  id: string,
+  prevState: DeleteConvoglioState,
+  formData: FormData,
+): Promise<DeleteConvoglioState> {
+  const validatedFields = DeleteConvoglioWithRep.safeParse({
+    materiale: formData.getAll("materiale"),
+  });
+
+  if (!validatedFields.success) {
+    return {
+      errors: validatedFields.error.flatten().fieldErrors,
+      message: "Errore validazione: seleziona almeno un materiale rotabile.",
+    };
+  }
+
+  const { materiale } = validatedFields.data;
+
+  try {
+    // Tutti i materiali rotabili dei convogli sono esclusivi:
+    // verifichiamo che nessun materiale selezionato sia già usato da un altro convoglio
+    const materialiUsati = await sql`
+      SELECT id_mat FROM composizione
+      WHERE convoglio != ${id}
+    `;
+    const materialiUsatiFormattati: string[] = materialiUsati.map(
+      (row) => row.id_mat,
+    );
+
+    if (confrontaArray(materiale, materialiUsatiFormattati)) {
+      return {
+        errors: {},
+        message: "Errore: selezionare solo materiali non utilizzati da altri convogli.",
+      };
+    }
+
+    // Manteniamo l'id del convoglio legato ai treni esistenti e sostituiamo la composizione
+    const transactionQueries = [];
+    transactionQueries.push(
+      sql`DELETE FROM composizione WHERE convoglio = ${id}`,
+    );
+    transactionQueries.push(sql`
+      INSERT INTO composizione (convoglio, id_mat)
+      SELECT ${id}, selected.id_mat
+      FROM unnest(${materiale}::varchar[]) AS selected(id_mat)
+    `);
+    await sql.transaction(transactionQueries);
+  } catch (error) {
+    console.error(error);
+    return {
+      errors: {},
+      message: "Errore database: impossibile riassociare il nuovo convoglio.",
+    };
+  }
+
+  revalidatePath("/esercizio");
+  redirect("/esercizio");
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
