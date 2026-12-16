@@ -10,6 +10,7 @@ import {
   creaTimestamp,
   differenzaInMinuti,
   distanzaStazioni,
+  estraiData,
   formattaTimeStamp,
   sommaMinutiTimestamp,
 } from "./utils";
@@ -206,7 +207,8 @@ export async function deleteConvoglioWithRep(
     if (confrontaArray(materiale, materialiUsatiFormattati)) {
       return {
         errors: {},
-        message: "Errore: selezionare solo materiali non utilizzati da altri convogli.",
+        message:
+          "Errore: selezionare solo materiali non utilizzati da altri convogli.",
       };
     }
 
@@ -1146,15 +1148,20 @@ export async function createCorsaWithRitorno(
   redirect("/esercizio"); // redirect
 }
 
-// ---------DELETE CORSA--------- //
-// Da fare il check se un treno successivo utilizza il convoglio treno da cancellare
-const deleteSchema = corsaSchema.omit({});
+//-----------------------DELETE CORSA-----------------------//
+const deleteSchema = corsaSchema.omit({
+  orario: true,
+  stazione: true,
+  ritorno: true,
+});
 export async function deleteCorsa(
   treno: Treno,
   prevState: StateCorsa,
 ): Promise<StateCorsa> {
+  const dataString = estraiData(treno.data);
+
   const validatedFields = deleteSchema.safeParse({
-    data: treno.data,
+    data: dataString,
     codiceTreno: treno.codice,
     convoglio: treno.convoglio,
   });
@@ -1168,28 +1175,99 @@ export async function deleteCorsa(
 
   const dati = validatedFields.data;
 
-  const transactionQueries = [];
-
-  transactionQueries.push(
-    sql`DELETE FROM subtratta WHERE codice_treno=${dati.codiceTreno} AND data_treno=${dati.data}`,
-  );
-
-  transactionQueries.push(
-    sql`DELETE FROM traccia_corrente WHERE treno=${dati.codiceTreno} AND data=${dati.data}`,
-  );
-
-  transactionQueries.push(
-    sql`DELETE FROM treno WHERE codice=${dati.codiceTreno} AND data=${dati.data}`,
-  );
-
+  // Controllo: se successivamente ci sono altri treni che usano lo stesso convoglio
+  // (in partenza da Torre Spaventa o Villa San Felice), blocca l'eliminazione.
   try {
-    // await sql.transaction(transactionQueries);
+    const primaPartenza = await sql`
+      SELECT tr.orario_partenza, tr.stazione
+      FROM traccia_corrente AS tr
+      INNER JOIN treno AS t
+        ON tr.data = t.data AND tr.treno = t.codice
+      WHERE tr.stazione IN ('Torre Spaventa', 'Villa San Felice')
+        AND tr.orario_arrivo IS NULL
+        AND tr.orario_partenza IS NOT NULL
+        AND t.data = ${dati.data}
+        AND t.codice = ${dati.codiceTreno}
+        AND t.convoglio = ${dati.convoglio}
+      LIMIT 1
+    `;
+
+    if (primaPartenza.length > 0) {
+      const prima = primaPartenza[0];
+      const ritornoPartenza = await sql`
+        SELECT tr.orario_partenza, tr.stazione, t.codice
+        FROM traccia_corrente AS tr
+        INNER JOIN treno AS t
+          ON tr.data = t.data AND tr.treno = t.codice
+        WHERE tr.orario_partenza > ${prima.orario_partenza}
+          AND t.convoglio = ${dati.convoglio}
+          AND tr.stazione IN ('Torre Spaventa', 'Villa San Felice')
+          AND tr.orario_arrivo IS NULL
+          AND tr.orario_partenza IS NOT NULL
+        ORDER BY tr.orario_partenza ASC
+        LIMIT 1
+      `;
+
+      if (ritornoPartenza.length > 0) {
+        const successivo = ritornoPartenza[0];
+        return {
+          message: `Attenzione! Il treno ${successivo.codice} in partenza da ${successivo.stazione} il ${formattaTimeStamp(successivo.orario_partenza)} utilizza il convoglio ${dati.convoglio}. Elimina o modifica prima le corse successive.`,
+          errors: {},
+        };
+      }
+    }
+
+    // const prenotazioni = await sql`
+    //   SELECT biglietto
+    //   FROM prenotazione
+    //   WHERE treno = ${dati.codiceTreno} AND data = ${dati.data}
+    //   LIMIT 1
+    // `;
+
+    // if (prenotazioni.length > 0) {
+    //   return {
+    //     message: "Impossibile eliminare la corsa: esistono biglietti prenotati per questo treno.",
+    //     errors: {},
+    //   };
+    // }
   } catch (error) {
+    console.error(error);
     return {
-      message: "Errore. Impossibile eliminare la corsa",
+      message: "Errore nel controllo dei vincoli prima dell'eliminazione della corsa.",
+      errors: {},
     };
   }
 
+  /* Comincia l'eliminazione della corsa secondo questo ordine:
+   * SUBTRATTA
+   * TRACCIA CORRENTE
+   * TRENO
+   */
+  const transactionQueries = [];
+
+  transactionQueries.push(
+    sql`DELETE FROM subtratta WHERE codice_treno = ${dati.codiceTreno} AND data_treno = ${dati.data}`,
+  );
+
+  transactionQueries.push(
+    sql`DELETE FROM traccia_corrente WHERE treno = ${dati.codiceTreno} AND data = ${dati.data}`,
+  );
+
+  transactionQueries.push(
+    sql`DELETE FROM treno WHERE codice = ${dati.codiceTreno} AND data = ${dati.data}`,
+  );
+
+  try {
+    await sql.transaction(transactionQueries);
+  } catch (error) {
+    console.error(error);
+    return {
+      message: "Errore. Impossibile eliminare la corsa.",
+      errors: {},
+    };
+  }
+
+  revalidatePath("/esercizio");
   redirect("/esercizio");
 }
 
